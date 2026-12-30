@@ -1,0 +1,340 @@
+
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>60 Seconds Hourglass</title>
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background:
+  linear-gradient(rgba(17, 19, 24, 0.45), rgba(17, 19, 24, 0.45)),
+  url("./279964.jpg") center / cover no-repeat fixed;
+  color: #f5e8c8;
+  font-family: Arial, sans-serif;
+}
+
+.container { text-align: center; }
+
+h1 {
+  font-size: 22px;
+  letter-spacing: 5px;
+  font-weight: 400;
+}
+
+canvas {
+  width: 300px;
+  height: 420px;
+  display: block;
+  margin: 15px auto;
+}
+
+#time {
+  font-size: 48px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 4px;
+  margin: 15px;
+}
+
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+button {
+  padding: 12px 24px;
+  border: 1px solid #b99a60;
+  background: transparent;
+  color: #f5e8c8;
+  border-radius: 25px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+button:hover {
+  background: #b99a60;
+  color: #111318;
+}
+
+#status {
+  color: #a89b80;
+  font-size: 13px;
+  margin-top: 20px;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+  <h1>命運沙漏</h1>
+
+  <canvas id="glass" width="300" height="420"></canvas>
+
+  <div id="time">01:00</div>
+
+  <div class="controls">
+    <button id="start">START</button>
+    <button id="reset">RESET</button>
+  </div>
+
+  <div id="status">60 seconds of time.</div>
+</div>
+
+<script>
+
+const canvas = document.getElementById("glass");
+const ctx = canvas.getContext("2d");
+
+const timeDisplay = document.getElementById("time");
+const statusDisplay = document.getElementById("status");
+const startButton = document.getElementById("start");
+
+const TOTAL = 60;
+let elapsed = 0;
+let running = false;
+let lastFrame = null;
+let animationId = null;
+
+const W = 300;
+const TOP = 42;
+const WAIST = 210;
+const BOTTOM = 378;
+const GOLD = "#e6c17b";
+
+// Generate custom sand texture
+function createSandPattern() {
+  const tile = document.createElement("canvas");
+  tile.width = 128;
+  tile.height = 128;
+
+  const t = tile.getContext("2d");
+
+  // Base sand color
+  t.fillStyle = "#dfc184";
+  t.fillRect(0, 0, 128, 128);
+
+  // Fine irregular sand texture
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * 128;
+    const y = Math.random() * 128;
+    const length = Math.random() * 2.2 + 0.3;
+
+    t.strokeStyle = Math.random() > 0.5
+      ? "rgba(255,239,194,0.20)"
+      : "rgba(112,77,35,0.12)";
+
+    t.lineWidth = Math.random() * 0.7 + 0.2;
+
+    t.beginPath();
+    t.moveTo(x, y);
+    t.lineTo(x + length, y + length * 0.3);
+    t.stroke();
+  }
+
+  return ctx.createPattern(tile, "repeat");
+}
+
+const sandPattern = createSandPattern();
+
+function random(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+// Generate individual sand grains
+const particles = Array.from({ length: 650 }, () => {
+  const x = random(95, 205);
+  const y = random(48, 195);
+  const dropAt = Math.random();
+
+  return {
+    x,
+    y,
+    dropAt,
+    size: random(1.1, 2.3),
+    bottomX: random(105, 215),
+    bottomY: 0,
+    phase: random(0, Math.PI * 2)
+  };
+});
+
+// Keep sand inside the hourglass
+function glassPath() {
+  ctx.beginPath();
+  ctx.moveTo(90, TOP);
+  ctx.lineTo(210, TOP);
+  ctx.bezierCurveTo(210, 110, 162, 155, 160, WAIST);
+  ctx.bezierCurveTo(158, 265, 210, 315, 210, BOTTOM);
+  ctx.lineTo(90, BOTTOM);
+  ctx.bezierCurveTo(90, 315, 158, 265, 160, WAIST);
+  ctx.bezierCurveTo(162, 155, 90, 110, 90, TOP);
+  ctx.closePath();
+}
+
+function drawGlass() {
+  ctx.strokeStyle = "#c8b68e";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+
+  ctx.beginPath();
+
+  ctx.moveTo(88, 35);
+  ctx.bezierCurveTo(88, 110, 158, 155, 160, 210);
+  ctx.bezierCurveTo(162, 265, 212, 315, 212, 385);
+
+  ctx.moveTo(212, 35);
+  ctx.bezierCurveTo(212, 110, 162, 155, 160, 210);
+  ctx.bezierCurveTo(158, 265, 88, 315, 88, 385);
+
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(78, 35);
+  ctx.lineTo(222, 35);
+  ctx.moveTo(78, 385);
+  ctx.lineTo(222, 385);
+  ctx.stroke();
+}
+
+
+
+function drawSand(p, time) {
+  ctx.save();
+
+  glassPath();
+  ctx.clip();
+
+  // Upper sand
+  const level = TOP + (WAIST - TOP) * p;
+
+  ctx.fillStyle = sandPattern;
+
+  ctx.fillRect(
+    80,
+    level,
+    140,
+    WAIST - level
+  );
+
+  // Lower sand pile
+  const pileHeight = 135 * p;
+  const peak = BOTTOM - pileHeight;
+
+  ctx.beginPath();
+  ctx.moveTo(90, BOTTOM);
+  ctx.lineTo(210, BOTTOM);
+  ctx.quadraticCurveTo(190, peak + 5, 160, peak);
+  ctx.quadraticCurveTo(130, peak + 5, 90, BOTTOM);
+  ctx.closePath();
+  ctx.fill();
+
+  // Falling stream
+  if (p > 0 && p < 1) {
+    ctx.strokeStyle = "#e6c17b";
+    ctx.lineWidth = 2.2;
+
+    ctx.beginPath();
+    ctx.moveTo(160, WAIST);
+    ctx.lineTo(160, Math.max(WAIST, peak));
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+
+
+
+
+function draw(p, time = 0) {
+  // Clear previous frame
+  ctx.clearRect(0, 0, W, 420);
+
+  // Draw sand inside the glass
+  drawSand(p, time);
+
+  // Draw glass outline on top
+  drawGlass();
+}
+
+
+
+function updateDisplay() {
+  const remaining = Math.ceil(TOTAL - elapsed);
+
+  const m = Math.floor(remaining / 60);
+  const s = remaining % 60;
+
+  timeDisplay.textContent =
+    `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function animate(timestamp) {
+  if (!running) return;
+
+  if (lastFrame !== null) {
+    elapsed += (timestamp - lastFrame) / 1000;
+  }
+
+  lastFrame = timestamp;
+  elapsed = Math.min(elapsed, TOTAL);
+
+  draw(elapsed / TOTAL, timestamp);
+  updateDisplay();
+
+  if (elapsed >= TOTAL) {
+    running = false;
+    startButton.textContent = "START";
+    statusDisplay.textContent = "Time is up.";
+    lastFrame = null;
+    return;
+  }
+
+  animationId = requestAnimationFrame(animate);
+}
+
+startButton.addEventListener("click", () => {
+  if (elapsed >= TOTAL) return;
+
+  running = !running;
+
+  startButton.textContent = running ? "PAUSE" : "RESUME";
+
+  if (running) {
+    lastFrame = null;
+    statusDisplay.textContent = "Time is flowing...";
+    animationId = requestAnimationFrame(animate);
+  } else {
+    cancelAnimationFrame(animationId);
+    lastFrame = null;
+    statusDisplay.textContent = "Paused.";
+  }
+});
+
+document.getElementById("reset").addEventListener("click", () => {
+  running = false;
+  cancelAnimationFrame(animationId);
+
+  elapsed = 0;
+  lastFrame = null;
+
+  startButton.textContent = "START";
+  statusDisplay.textContent = "60 seconds of time.";
+
+  draw(0);
+  updateDisplay();
+});
+
+draw(0);
+updateDisplay();
+
+</script>
+</body>
+</html>
